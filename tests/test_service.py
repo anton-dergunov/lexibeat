@@ -13,6 +13,7 @@ import numpy as np
 from lexibeat.service import (
     API_PREFIX,
     API_VERSION,
+    LoopBody,
     Operations,
     RenderContext,
     ServiceConfig,
@@ -60,6 +61,14 @@ def body(**overrides) -> dict:
 
 
 class SchemaTests(unittest.TestCase):
+    def test_a_word_may_carry_the_sense_it_is_taught_in(self) -> None:
+        items = [{"source": "다리", "target": "bridge", "sense": "  a road over  a river "}]
+        request = LoopBody.model_validate(body(items=items)).to_request()
+        self.assertEqual(request.items[0].sense, "a road over a river")
+        self.assertEqual(LoopBody.model_validate(body()).to_request().items[0].sense, "")
+        with self.assertRaises(ValueError):
+            LoopBody.model_validate(body(items=[{**items[0], "sense": "x" * 501}]))
+
     def test_the_catalogues_are_this_service_s_and_the_host_copies_none_of_them(self) -> None:
         schema = service_schema()
         self.assertEqual(schema["api_version"], API_VERSION)

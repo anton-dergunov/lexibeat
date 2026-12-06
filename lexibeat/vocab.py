@@ -41,23 +41,30 @@ class Item:
 
     ``direction`` is free text — *"repulsed, recoiling slightly"* — and empty is a legitimate
     answer meaning "read it plainly".
+
+    ``sense`` is free text too: which meaning of ``source`` is taught, in whatever words the caller
+    defines words in. It is never said; it is shown to the writer beside ``target``, because a gloss
+    alone does not pin a word with two meanings (Korean 다리, "leg" and "bridge"). Empty means the
+    gloss is all there is.
     """
 
     source: str
     target: str
     direction: str = ""
+    sense: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "source", _strip_markup(self.source))
         object.__setattr__(self, "target", _strip_markup(self.target))
         object.__setattr__(self, "direction", " ".join(str(self.direction or "").split()))
+        object.__setattr__(self, "sense", " ".join(str(self.sense or "").split()))
 
     def __bool__(self) -> bool:
         return bool(self.source and self.target)
 
     def to_dict(self) -> dict[str, str]:
         return {"source": self.source, "target": self.target,
-                "direction": self.direction}
+                "direction": self.direction, "sense": self.sense}
 
 
 @dataclass

@@ -58,7 +58,8 @@ appears in its dialog with nothing changing there.
 ```json
 {
   "items": [
-    {"source": "asco", "target": "disgust", "direction": "repulsed, recoiling slightly"},
+    {"source": "asco", "target": "disgust", "direction": "repulsed, recoiling slightly",
+     "sense": "a strong feeling of dislike for something unpleasant"},
     {"source": "la rabia", "target": "rage", "direction": "angry, with heat behind it"}
   ],
   "source_language": {"code": "es", "name": "Spanish"},
@@ -87,6 +88,11 @@ heuristic: the caller has read the word and this service has not. An **empty** d
 mean a bare reading: the note then opens with this service's own default, because a word nobody has
 written a delivery for is the common case rather than the exceptional one, and an instruction to be
 merely clear is an instruction to be flat.
+
+`sense` is optional free text: which meaning of the word is taught, in whatever words the host
+defines words in (at most 500 characters). It is never said. A writer is shown it in brackets beside
+the gloss, so a word with two meanings — Korean 다리, "leg" and "bridge" — is written about in the
+one taught. Empty means the gloss is all there is.
 
 `source_language` and `target_language` are a `code` and a `name`. The code picks the voice; the
 name goes into the director note. A bare string is accepted and stands in for both.

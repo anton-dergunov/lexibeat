@@ -315,6 +315,12 @@
             "maxLength": 200,
             "title": "Direction",
             "default": ""
+          },
+          "sense": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Sense",
+            "default": ""
           }
         },
         "additionalProperties": false,

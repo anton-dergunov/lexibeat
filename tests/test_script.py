@@ -97,8 +97,39 @@ class NeedsTests(unittest.TestCase):
         radio = script.prompt(script.needs(formats.resolve(formats.load("radio-lesson"))), WORDS,
                               source_language=SPANISH, target_language=ENGLISH)
         self.assertIn("Hard to say", radio)
-        self.assertIn("contrast, register", radio)
+        self.assertIn("- `contrast`:", radio)
         self.assertNotIn("{{", radio)
+
+    def test_only_the_offered_remark_kinds_are_described(self) -> None:
+        need = Needs(remark_kinds=("mnemonic", "culture"))
+        text = script.prompt(need, WORDS, source_language=SPANISH, target_language=ENGLISH)
+        self.assertIn("- `mnemonic`:", text)
+        self.assertIn("- `culture`: where, when or by whom it is really said.", text)
+        for kind in set(formats.REMARK_KINDS) - {"mnemonic", "culture"}:
+            self.assertNotIn(f"`{kind}`", text)
+        self.assertIn("like a word of English and means", script.prompt(
+            Needs(remark_kinds=("false_friend",)), WORDS,
+            source_language=SPANISH, target_language=ENGLISH))
+
+    def test_every_remark_kind_has_a_description(self) -> None:
+        self.assertEqual(set(script.REMARK_ASKS), set(formats.REMARK_KINDS))
+
+    def test_a_story_is_told_how_many_beats_it_takes(self) -> None:
+        twelve = tuple(Item(f"palabra {i}", f"word {i}") for i in range(12))
+        text = script.prompt(Needs(chunk=4, order=True), twelve,
+                             source_language=SPANISH, target_language=ENGLISH)
+        self.assertIn("Write exactly 3 beats", text)
+        odd = script.prompt(Needs(chunk=4, order=True), twelve[:9],
+                            source_language=SPANISH, target_language=ENGLISH)
+        self.assertIn("Write exactly 3 beats", odd)
+
+    def test_a_sense_is_shown_beside_its_gloss(self) -> None:
+        words = (Item("다리", "bridge", sense="a structure carrying a road over a river"),
+                 Item("el banco", "bank"))
+        text = script.prompt(Needs(example=True), words,
+                             source_language=SPANISH, target_language=ENGLISH)
+        self.assertIn("0. 다리 — bridge (a structure carrying a road over a river)", text)
+        self.assertIn("1. el banco — bank\n", text)
 
 
 class ParseTests(unittest.TestCase):

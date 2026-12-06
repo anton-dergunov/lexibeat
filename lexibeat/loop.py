@@ -51,6 +51,7 @@ MP3_MIME = "audio/mpeg"
 MAX_ITEMS = 200
 MAX_TEXT_CHARACTERS = 200
 MAX_DIRECTION_CHARACTERS = 200
+MAX_SENSE_CHARACTERS = 500
 
 SPEECH_LUFS = -16.0
 MUSIC_LUFS = -26.0
@@ -116,6 +117,9 @@ class LoopRequest:
             if len(item.direction) > MAX_DIRECTION_CHARACTERS:
                 raise LoopError(f"Word {index}'s direction exceeds the "
                                 f"{MAX_DIRECTION_CHARACTERS}-character limit.")
+            if len(item.sense) > MAX_SENSE_CHARACTERS:
+                raise LoopError(f"Word {index}'s sense exceeds the "
+                                f"{MAX_SENSE_CHARACTERS}-character limit.")
         # Raises with the music layer's own wording for a bad family, energy, rhythm or palette.
         self.music_request().validated()
         return self

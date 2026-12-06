@@ -44,6 +44,7 @@ from .language import Language
 from .loop import (
     MAX_DIRECTION_CHARACTERS,
     MAX_ITEMS,
+    MAX_SENSE_CHARACTERS,
     MAX_TEXT_CHARACTERS,
     MP3_BITRATE_KBPS,
     MP3_MIME,
@@ -330,6 +331,8 @@ class ItemBody(StrictModel):
     source: str = Field(min_length=1, max_length=MAX_TEXT_CHARACTERS)
     target: str = Field(min_length=1, max_length=MAX_TEXT_CHARACTERS)
     direction: str = Field(default="", max_length=MAX_DIRECTION_CHARACTERS)
+    # Which meaning is taught, shown to the writer beside `target` and never said.
+    sense: str = Field(default="", max_length=MAX_SENSE_CHARACTERS)
 
 
 class SpeechBody(StrictModel):
@@ -365,7 +368,8 @@ class LoopBody(StrictModel):
 
     def to_request(self) -> LoopRequest:
         return LoopRequest(
-            items=tuple(Item(row.source, row.target, row.direction) for row in self.items),
+            items=tuple(Item(row.source, row.target, row.direction, row.sense)
+                        for row in self.items),
             source_language=Language(self.source_language.code, self.source_language.name),
             target_language=Language(self.target_language.code, self.target_language.name),
             format=self.format, switches=dict(self.switches), script=self.script,
@@ -435,6 +439,7 @@ def service_schema(config: ServiceConfig | None = None) -> dict[str, Any]:
             "max_items": MAX_ITEMS,
             "max_text_characters": MAX_TEXT_CHARACTERS,
             "max_direction_characters": MAX_DIRECTION_CHARACTERS,
+            "max_sense_characters": MAX_SENSE_CHARACTERS,
             "request_bytes": MAX_REQUEST_BYTES,
             "max_music_seconds": MAX_MUSIC_SECONDS,
         },

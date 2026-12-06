@@ -18,7 +18,8 @@ Rules for every line:
   in `quoted`, each exactly as it is written in `text`, so the guide can say it with a native
   {{language}} pronunciation. A guide line that quotes nothing gives `"quoted": []`.
 
-The words, each with its number and what it means:
+The words, each with its number and what it means (in brackets, where given, the sense being
+taught):
 
 {{words}}
 

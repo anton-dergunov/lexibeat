@@ -36,6 +36,16 @@ PHRASE_ASKS = {
     "intro": "one opening line with `{count_words}` where the number of words goes",
     "outro": "one closing line (\"That's all for today.\")",
 }
+# What each remark kind is. Only the kinds a format offers are described: a writer shown all six
+# reached for the ones it was not offered, and forced a word into a kind it did not fit.
+REMARK_ASKS = {
+    "contrast": "how it differs from a word the learner could confuse it with",
+    "register": "how blunt, polite, slangy or formal it is, and what to say instead",
+    "false_friend": "it looks or sounds like a word of {{learner_language}} and means something else",
+    "mnemonic": "a vivid, concrete keyword or image linking sound and meaning; it may be absurd",
+    "culture": "where, when or by whom it is really said",
+    "joke": "a pun or an absurd image that makes you smile at the word",
+}
 MAX_LINE = 500
 MAX_DIRECTION = 200
 
@@ -156,6 +166,8 @@ def prompt(need: Needs, items: Sequence[Item], *, source_language: Language,
     values = {"language": source_language.name, "learner_language": target_language.name,
               "count": str(len(items)), "remark_kinds": ", ".join(need.remark_kinds),
               "callback_kinds": ", ".join(need.callback_kinds), "chunk": str(need.chunk or 0),
+              # Said as a number: a writer told only "one beat per group of 4" miscounted the groups.
+              "beats": str(-(-len(items) // need.chunk) if need.chunk else 0),
               "order_note": ("Choose the teaching order (`order`) so the story can use the words "
                              "as they arrive." if need.chunk else "")}
     parts: list[str] = []
@@ -177,7 +189,8 @@ def prompt(need: Needs, items: Sequence[Item], *, source_language: Language,
         parts.append(_part("part_example"))
         word_shape["example"] = '{"text": "...", "translation": "...", "direction": "..."}'
     if need.remark_kinds:
-        parts.append(_part("part_remark"))
+        parts.append(_part("part_remark") + "\n" + ";\n".join(
+            f"- `{kind}`: {REMARK_ASKS[kind]}" for kind in need.remark_kinds) + ".")
         word_shape["remark"] = ('{"kind": "...", "text": "...", "quoted": ["..."], '
                                 '"direction": "..."} or null')
     if need.hard_to_say:
@@ -201,6 +214,7 @@ def prompt(need: Needs, items: Sequence[Item], *, source_language: Language,
         inner = ", ".join(f'"{k}": {v}' for k, v in {"item": "0", **word_shape}.items())
         shape = {"words": f"[{{{inner}}}]", **shape}
     words = "\n".join(f"{index}. {item.source} — {item.target}"
+                      + (f" ({item.sense})" if item.sense else "")
                       for index, item in enumerate(items))
     body = "{\n" + ",\n".join(f'  "{k}": {v}' for k, v in shape.items()) + "\n}"
     return _fill(_part("programme"), {**values, "words": words,

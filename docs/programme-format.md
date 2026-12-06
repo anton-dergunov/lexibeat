@@ -380,6 +380,19 @@ has switched off. It carries the rules above, plus two the listening added:
   unexpected stress — never for one that is merely long;
 - a story line is at most ten words, so a listener can follow it by ear.
 
+Three more are mechanical, from a measurement of Gemini Flash-Lite's replies across twenty
+languages (in the host's repository, `experiments/writer-faults/`):
+
+- a story is told **how many beats** to write, as a number: told only "one beat per group of 4",
+  the writer miscounted the groups, the commonest reason a story loop's reply was unusable;
+- only the **remark kinds the format offers** are described: shown all six, the writer forced words
+  into kinds it had not been offered;
+- a word's **`sense`**, when the host gives one, is shown in brackets beside its gloss, because a
+  gloss alone does not say which meaning of a word with two is taught.
+
+Rules about what makes a good story or remark were measured too and left out: they changed the
+faults of one selection of words and nothing measurable on fresh ones, on any model.
+
 The reply is plain text, read by `script.parse`: no JSON mode, no schema. The parser checks every
 part it relies on and refuses the reply naming the first thing wrong — "beats: needs one beat per
 group of 2 words: 4" — and a missing optional part means it did not happen. A reply that cannot be
