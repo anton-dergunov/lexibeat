@@ -15,7 +15,13 @@ name: Release
 #
 # Not its SHA256SUMS: the job below attaches one for the wheel under that name, and a host pins the
 # bundle's digest inline anyway.
-# It is written as numbered parts under 1.9 GiB because a release asset must be under 2 GiB, and
+#
+# The recorded beds are published the same way, and only when they changed (`RECORDINGS_VERSION`):
+#
+#     lexibeat-beds record --out dist/lexibeat-recorded-beds-1
+#     gh release upload "$TAG" dist/lexibeat-recorded-beds-1.tar
+#
+# The bundle is written as numbered parts under 1.9 GiB because a release asset must be under 2 GiB, and
 # the bundle is larger. The digest publish prints is the whole archive's, and is what a host pins.
 on:
   push:

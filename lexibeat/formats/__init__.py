@@ -43,8 +43,6 @@ CUES = ("your_turn",)
 # No grammar kinds: a remark is about hearing, meaning and use, never about how a word is written.
 REMARK_KINDS = ("contrast", "register", "false_friend", "mnemonic", "culture", "joke")
 CALLBACK_KINDS = ("reuse", "contrast", "chain", "quiz")
-# Stretching past this sounds processed; slowness is asked of the voice, never stretched.
-MAX_STRETCH = 1.2
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 _SWITCH = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
@@ -53,10 +51,10 @@ _SWITCH = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 RENDERED_SECTIONS = {"intro", "words", "quiz", "review", "outro"}
 RENDERED_STEPS = {"say", "gap", "rest", "cue", "example", "remark", "pronounce", "story_beat",
                   "callback"}
-RENDERED_SECTION_PARAMS = {"quiz": {"at", "announce"}, "review": {"stretch", "announce"},
+RENDERED_SECTION_PARAMS = {"quiz": {"at", "announce"}, "review": {"announce"},
                            "intro": {"text"}, "outro": {"text"},
                            "words": {"group_headers", "chunk", "repetitions"}}
-RENDERED_STEP_PARAMS = {"say": {"pace", "stretch", "repeat"}, "gap": {"repeat"},
+RENDERED_STEP_PARAMS = {"say": {"pace", "repeat"}, "gap": {"repeat"},
                         "rest": {"repeat"}, "cue": {"repeat"}, "example": {"translate"}}
 RENDERED_AFTER_CHUNK = {"story_beat", "rest"}
 # Which steps each named check can decide. `hard_to_say` is about the word, so it can gate
@@ -172,13 +170,6 @@ def _count(value: Any, where: str, what: str) -> int:
     return value
 
 
-def _stretch(value: Any, where: str) -> float:
-    _need(isinstance(value, (int, float)) and not isinstance(value, bool)
-          and 1.0 <= value <= MAX_STRETCH, where,
-          f"'stretch' is from 1.0 to {MAX_STRETCH}, not {value!r}")
-    return float(value)
-
-
 def _kinds(value: Any, allowed: tuple[str, ...], where: str) -> tuple[str, ...]:
     _need(isinstance(value, dict) and set(value) == {"kinds"}, where,
           "takes {\"kinds\": [...]}")
@@ -190,7 +181,7 @@ def _kinds(value: Any, allowed: tuple[str, ...], where: str) -> tuple[str, ...]:
 
 
 _STEP_PARAMS = {
-    "say": {"pace", "stretch", "repeat"},
+    "say": {"pace", "repeat"},
     "gap": {"repeat"},
     "rest": {"repeat"},
     "cue": {"repeat"},
@@ -229,8 +220,6 @@ def _step(data: Any, where: str, *, nested: bool = False) -> Step:
     params: dict[str, Any] = {}
     if "pace" in data:
         params["pace"] = _one_of(data["pace"], PACES, where, "'pace'")
-    if "stretch" in data:
-        params["stretch"] = _stretch(data["stretch"], where)
     if "translate" in data:
         _need(isinstance(data["translate"], bool), where, "'translate' is true or false")
         params["translate"] = data["translate"]
@@ -277,7 +266,7 @@ _SECTION_KEYS = {
     "outro": {"text"},
     "words": {"block", "group_headers", "chunk", "after_chunk", "repetitions", "choice"},
     "quiz": {"block", "at", "announce"},
-    "review": {"block", "stretch", "bed", "choice", "announce"},
+    "review": {"block", "bed", "choice", "announce"},
 }
 # Keys a section's `choice` may not override: its steps, and the choice itself.
 _NOT_CHOSEN = {"block", "choice", "after_chunk"}
@@ -300,8 +289,6 @@ def _section_params(kind: str, data: Mapping[str, Any], where: str) -> dict[str,
         params["chunk"] = _count(data["chunk"], where, "'chunk'")
     if "at" in data:
         params["at"] = _one_of(data["at"], ("middle", "end"), where, "'at'")
-    if "stretch" in data:
-        params["stretch"] = _stretch(data["stretch"], where)
     if "bed" in data:
         params["bed"] = _one_of(data["bed"], BEDS, where, "'bed'")
     if "repetitions" in data:

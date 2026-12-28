@@ -341,10 +341,10 @@ def _stereo(mono: np.ndarray, grid: Grid) -> np.ndarray:
     return np.stack([mono, 0.85 * right + 0.15 * mono], axis=1)
 
 
-def render_stems(spec: BedSpec, n_bars: int, *,
-                 progress_callback: ProgressCallback | None = None,
-                 cancel_check: CancelCheck | None = None) -> dict[str, np.ndarray]:
-    """Render named stereo stems without bus peak normalisation."""
+def render_layers(spec: BedSpec, n_bars: int, *,
+                  progress_callback: ProgressCallback | None = None,
+                  cancel_check: CancelCheck | None = None) -> dict[str, np.ndarray]:
+    """The named mono layers of a bed, at full level from the first sample to the last."""
     grid = Grid.from_spec(spec)
     rng = np.random.default_rng(spec.seed)
     space = spec.space
@@ -361,16 +361,26 @@ def render_stems(spec: BedSpec, n_bars: int, *,
     bass = _resolved_bass(spec, phrase, grid, n_bars)
     _render_checkpoint(cancel_check, progress_callback, 0.7, "Rendering percussion")
     drums = _resolved_drums(spec, phrase, grid, n_bars, rng)
-    stems = {"pad": pad, "bass": bass, "drums": drums, "lead": lead}
+    return {"pad": pad, "bass": bass, "drums": drums, "lead": lead}
 
-    # Fade the very start and end so the track does not click in or out.
-    for mono in stems.values():
+
+def finish_stems(layers: dict[str, np.ndarray], grid: Grid) -> dict[str, np.ndarray]:
+    """Fade mono layers in and out, in place, and widen them into the stereo stems a mix takes."""
+    for mono in layers.values():
         fade = grid.samples(min(grid.bar * 2, len(mono) / grid.sr / 3))
         mono[:fade] *= np.linspace(0, 1, fade)
         mono[-fade:] *= np.linspace(1, 0, fade)
+    return {name: _stereo(mono, grid).astype(np.float32) for name, mono in layers.items()}
+
+
+def render_stems(spec: BedSpec, n_bars: int, *,
+                 progress_callback: ProgressCallback | None = None,
+                 cancel_check: CancelCheck | None = None) -> dict[str, np.ndarray]:
+    """Render named stereo stems without bus peak normalisation."""
+    layers = render_layers(spec, n_bars, progress_callback=progress_callback,
+                           cancel_check=cancel_check)
     _render_checkpoint(cancel_check, progress_callback, 0.88, "Finalizing stems")
-    result = {name: _stereo(mono, grid).astype(np.float32)
-              for name, mono in stems.items()}
+    result = finish_stems(layers, Grid.from_spec(spec))
     _render_checkpoint(cancel_check, progress_callback, 0.94, "Mixing stems")
     return result
 

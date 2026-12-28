@@ -138,15 +138,10 @@ class VoiceTests(unittest.TestCase):
                       for take in range(3)}
             self.assertEqual(len(spoken), 3, direction)
 
-    def test_post_processing_flags_come_from_the_declaration(self) -> None:
-        """Every flag a Speaker sets is read off the backend, so an injected one is not special."""
-        expected_pitch = {"kokoro", "cloudflare-aura2", "cloudflare-melotts"}
-        expected_speed = {"cloudflare-aura2", "cloudflare-melotts"}
-        for name, capabilities in CAPABILITIES.items():
-            self.assertEqual(capabilities.post_process_pitch, name in expected_pitch, name)
-            self.assertEqual(capabilities.post_process_speed, name in expected_speed, name)
+    def test_what_a_speaker_varies_comes_from_the_declaration(self) -> None:
         self.assertTrue(CAPABILITIES["chatterbox"].varies_by_exaggeration)
         self.assertFalse(CAPABILITIES["chatterbox"].schedulable)
+        self.assertFalse(CAPABILITIES["cloudflare-aura2"].schedulable)
         self.assertTrue(CAPABILITIES["gemini"].schedulable)
 
     def test_an_unknown_backend_speaks_without_this_module_knowing_its_name(self) -> None:
@@ -200,8 +195,7 @@ class VoiceTests(unittest.TestCase):
         self.assertTrue(hosted.issubset(DEFAULT_MODELS))
         self.assertTrue(all(CAPABILITIES[name].experimental for name in hosted))
         self.assertEqual(CAPABILITIES["gemini"].emotion, "instruction")
-        self.assertEqual(CAPABILITIES["cloudflare-aura2"].rate,
-                         "post-process")
+        self.assertEqual(CAPABILITIES["cloudflare-aura2"].rate, "unsupported")
 
     def test_gemini_prompt_fences_exact_transcript(self) -> None:
         prompt = director_prompt(ask("¿Dónde está?", SPANISH, Delivery(
@@ -455,7 +449,7 @@ class VoiceTests(unittest.TestCase):
                 backend._request("@cf/model", {"prompt": "hi"})
         self.assertNotIn(secret, str(caught.exception))
 
-    def test_cloudflare_post_processing_is_recorded(self) -> None:
+    def test_a_voice_with_no_prosody_is_changed_in_loudness_and_nothing_else(self) -> None:
         class FakeBackend:
             name = "cloudflare-aura2"
             model_id = "fake"
@@ -469,19 +463,13 @@ class VoiceTests(unittest.TestCase):
                                        {"native_prosody_supported": False})
 
         with mock.patch("lexibeat.voice.make_backend", return_value=FakeBackend()), \
-                mock.patch("lexibeat.voice.warnings.warn"), \
-                mock.patch("lexibeat.voice.time_stretch",
-                           return_value=np.ones(90, dtype=np.float32)) as stretch:
+                mock.patch("lexibeat.voice.warnings.warn"):
             speaker = Speaker(backend="cloudflare-aura2", voice_seed=3)
-            speaker.say("hola", SPANISH, Delivery(prosody=Prosody(
+            audio = speaker.say("hola", SPANISH, Delivery(prosody=Prosody(
                 speed=1.02, semitones=0.4, gain_db=0.6)))
-        # Pitch and speed in one pass: a second, separate pitch shift is what sounded metallic.
-        stretch.assert_called_once()
-        self.assertEqual(stretch.call_args.args[2], 1.02)
-        self.assertEqual(stretch.call_args.kwargs["semitones"], 0.4)
-        applied = speaker.stats[0]["controls"]["local_post_process"]
-        self.assertEqual(applied, {
-            "speed": 1.02, "semitones": 0.4, "gain_db": 0.6})
+        self.assertEqual(len(audio), 100)
+        self.assertEqual(speaker.stats[0]["controls"],
+                         {"native_prosody_supported": False, "gain_db": 0.6})
 
     def test_qwen_uses_language_voice_instruction_and_seed(self) -> None:
         calls = []
@@ -506,7 +494,7 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(calls[0]["lang_code"], "spanish")
         self.assertIn("delighted, eyes wide", calls[0]["instruct"])
 
-    def test_speaker_records_target_fit_and_deterministic_seed(self) -> None:
+    def test_a_take_longer_than_its_target_is_left_as_it_is(self) -> None:
         class FakeBackend:
             name = "voxcpm2"
             model_id = "fake"
@@ -526,15 +514,10 @@ class VoiceTests(unittest.TestCase):
                 mock.patch("lexibeat.voice.warnings.warn"):
             speaker = Speaker(backend="voxcpm2", voice_seed=90)
             audio = speaker.say("hola", SPANISH, target_seconds=1.0)
-            slotted = speaker.say("hola", SPANISH, target_seconds=1.0, slot_seconds=1.1)
-        # With no slot to fade into it is cut at its target, as before.
-        self.assertLessEqual(len(audio), SR)
+        # Only the silence at its ends is trimmed, to a whole analysis frame.
+        self.assertAlmostEqual(len(audio) / SR, 3.0, delta=0.02)
         self.assertEqual(backend.calls[0], (1.0, 90))
-        self.assertTrue(speaker.stats[0]["post_fit_applied"])
-        # With one, what overflows the slot fades out rather than being cut off.
-        slot = int(1.1 * SR)
-        self.assertGreater(len(slotted), slot)
-        self.assertLess(np.abs(slotted[-200:]).max(), np.abs(slotted[:slot]).max() * 0.05)
+        self.assertEqual(speaker.stats[0]["target_seconds"], 1.0)
 
     def test_index_worker_request_carries_vector_and_duration_target(self) -> None:
         class Input:
@@ -1571,7 +1554,7 @@ class RenderAndMixTests(unittest.TestCase):
             def take(self, index, direction="", *, pace="", quotes=None):
                 return Delivery.for_take(index, direction, pace=pace)
 
-            def say(self, text, language, delivery, target_seconds=None, slot_seconds=None,
+            def say(self, text, language, delivery, target_seconds=None,
                     retry=False, role="native"):
                 self.targets.append(target_seconds)
                 return np.ones(100, dtype=np.float32)
@@ -1599,7 +1582,7 @@ class RenderAndMixTests(unittest.TestCase):
                                          capabilities=self.capabilities, pace=pace)
 
             def say(self, text, language, delivery, target_seconds=None,
-                    *, slot_seconds=None, retry=False, role="native"):
+                    *, retry=False, role="native"):
                 del text, target_seconds
                 bias = delivery.prosody.exaggeration_bias
                 self.calls.append((language.code, bias, retry))
@@ -1740,10 +1723,10 @@ class InFlightTests(unittest.TestCase):
         voice = self.Voice(self.directed(2))
         speaker = Speaker(backend_instance=voice)
         try:
-            speaker.prepare("hola", SPANISH, Delivery(), 1.0, slot_seconds=1.2)
-            speaker.prepare("hola", SPANISH, Delivery(), 1.0, slot_seconds=1.2)
-            first = speaker.say("hola", SPANISH, Delivery(), 1.0, slot_seconds=1.2)
-            again = speaker.say("hola", SPANISH, Delivery(), 1.0, slot_seconds=1.2)
+            speaker.prepare("hola", SPANISH, Delivery(), 1.0)
+            speaker.prepare("hola", SPANISH, Delivery(), 1.0)
+            first = speaker.say("hola", SPANISH, Delivery(), 1.0)
+            again = speaker.say("hola", SPANISH, Delivery(), 1.0)
         finally:
             speaker.close()
         self.assertEqual(len(voice.calls), 1)
@@ -1797,43 +1780,6 @@ class BundlePresenceTests(unittest.TestCase):
                 self.assertFalse(library.uses_bundled_catalog)
                 # And the query that used to raise now simply finds nothing.
                 self.assertEqual(library.assets(), [])
-
-
-class TailFadeTests(unittest.TestCase):
-    """A take that runs past its slot fades under the next voice instead of being cut mid-word."""
-
-    def test_the_tail_ducks_then_fades_lazily_and_ends_silent(self) -> None:
-        from lexibeat.dsp import (TAIL_DUCK_DB, TAIL_DUCK_SECONDS, TAIL_FLOOR_DB,
-                                   TAIL_MAX_SECONDS, fade_tail)
-        tone = np.ones(SR * 4, dtype=np.float32)
-        slot = SR
-        faded = fade_tail(tone, slot, SR)
-        self.assertEqual(len(faded), slot + int(TAIL_MAX_SECONDS * SR))
-        self.assertTrue(np.all(faded[:slot] == 1.0), "full level up to the next downbeat")
-        just_after = 20 * np.log10(faded[slot + int(0.3 * SR)])
-        self.assertAlmostEqual(just_after, TAIL_DUCK_DB, delta=1.5)
-        later = 20 * np.log10(faded[slot + int(0.9 * SR)])
-        expected_later = TAIL_DUCK_DB + (TAIL_FLOOR_DB - TAIL_DUCK_DB) * (
-            (0.9 - TAIL_DUCK_SECONDS) / (TAIL_MAX_SECONDS - TAIL_DUCK_SECONDS))
-        self.assertAlmostEqual(later, expected_later, delta=1.5)
-        self.assertLess(later, just_after, "and keeps falling, slowly")
-        self.assertLess(abs(faded[-1]), 1e-3)
-        self.assertTrue(np.all(np.diff(faded[slot:]) <= 1e-7), "never swells back")
-
-    def test_a_take_that_fits_its_slot_is_left_alone(self) -> None:
-        from lexibeat.dsp import fade_tail
-        tone = np.ones(SR // 2, dtype=np.float32)
-        self.assertIs(fade_tail(tone, SR, SR), tone)
-
-    def test_fit_squeezes_gently_then_fades_rather_than_cutting(self) -> None:
-        from lexibeat.dsp import MAX_SQUEEZE, fit
-        take = np.sin(np.linspace(0, 2 * np.pi * 220 * 3, SR * 3)).astype(np.float32)
-        with mock.patch("lexibeat.dsp.time_stretch",
-                        side_effect=lambda audio, sr, rate, semitones=0.0:
-                        audio[:int(len(audio) / rate)]) as stretch:
-            fitted = fit(take, 1.0, SR, slot_seconds=1.1)
-        self.assertEqual(stretch.call_args.args[2], MAX_SQUEEZE)
-        self.assertGreater(len(fitted), int(1.1 * SR), "the overflow is heard, not dropped")
 
 
 class BundleStatusTests(unittest.TestCase):

@@ -3,11 +3,10 @@
 Three things about this module are load-bearing for a host that supplies its own voice.
 
 **Dispatch is on a declaration, never on a name.** ``Speaker`` used to look ``CAPABILITIES`` up by
-the backend's name string and derive its post-processing flags from set membership on that string,
+the backend's name string and derive its flags from set membership on that string,
 so an injected backend under a name this module has never heard of raised ``KeyError`` before it
-spoke a word. A backend now carries its own ``BackendCapabilities`` and everything — whether to
-pitch-shift locally, whether repetitions vary by exaggeration, whether a long take is worth
-retrying — is read from that.
+spoke a word. A backend now carries its own ``BackendCapabilities`` and everything — whether
+repetitions vary by exaggeration, whether a long take is worth retrying — is read from that.
 
 **A direction is free text.** What used to be an ``Emotion`` chosen from a twelve-name table by
 looking at the emoji in an Obsidian note is now a phrase the caller supplies: *"repulsed, recoiling
@@ -38,7 +37,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from .dsp import fit, resample, time_stretch, trim
+from .dsp import resample, trim
 from .language import ENGLISH, SPANISH, Language, Quotes
 from .music import SR
 
@@ -127,14 +126,6 @@ class BackendCapabilities:
             raise ValueError(f"in_flight must be at least 1, not {self.in_flight}.")
 
     @property
-    def post_process_pitch(self) -> bool:
-        return self.emotion == "post-process"
-
-    @property
-    def post_process_speed(self) -> bool:
-        return self.rate == "post-process"
-
-    @property
     def varies_by_exaggeration(self) -> bool:
         return self.emotion == "exaggeration"
 
@@ -142,8 +133,8 @@ class BackendCapabilities:
     def schedulable(self) -> bool:
         """Can this backend be asked to fit a bar at all?
 
-        A backend that takes neither a rate instruction nor a local time-stretch can return a take
-        far longer than its peers, and that is the one worth recording a second time.
+        A backend that takes no rate instruction can return a take far longer than its peers, and
+        that is the one worth recording a second time.
         """
         return self.rate != "unsupported"
 
@@ -152,7 +143,7 @@ class BackendCapabilities:
 
 
 CAPABILITIES = {
-    "kokoro": BackendCapabilities("post-process", "native", "preset"),
+    "kokoro": BackendCapabilities("unsupported", "native", "preset"),
     "chatterbox": BackendCapabilities("exaggeration", "unsupported", "clone"),
     "gemini": BackendCapabilities(
         "instruction", "instruction", "preset", mixes_languages=True, experimental=True,
@@ -165,13 +156,13 @@ CAPABILITIES = {
         warnings=("Hosted output is nondeterministic and voice_seed is not supported.",),
     ),
     "cloudflare-aura2": BackendCapabilities(
-        "post-process", "post-process", "preset", experimental=True,
+        "unsupported", "unsupported", "preset", experimental=True,
         license="Cloudflare Workers AI and Deepgram terms",
-        warnings=("The hosted model has no explicit prosody or seed control; "
-                  "gentle variation is applied locally.",),
+        warnings=("The hosted model has no explicit prosody or seed control, so "
+                  "repetitions differ only in loudness.",),
     ),
     "cloudflare-melotts": BackendCapabilities(
-        "post-process", "post-process", "unsupported", languages=("en",),
+        "unsupported", "unsupported", "unsupported", languages=("en",),
         experimental=True,
         license="Cloudflare Workers AI and MeloTTS terms",
         warnings=("The hosted API exposes only text and language; Cloudflare's "
@@ -926,7 +917,7 @@ class CloudflareAura2Backend(_CloudflareBackend):
             "estimated_cost_usd": len(request.text) / 1000 * 0.03,
         }
         return SynthesisResult(audio, rate, time.perf_counter() - started,
-                               controls, "local-post-process",
+                               controls, "natural",
                                list(self.capabilities.warnings))
 
 
@@ -975,7 +966,7 @@ class CloudflareMeloBackend(_CloudflareBackend):
             "estimated_cost_usd": provider_cost,
         }
         return SynthesisResult(audio, rate, time.perf_counter() - started,
-                               controls, "local-post-process",
+                               controls, "natural",
                                list(self.capabilities.warnings))
 
 
@@ -1287,7 +1278,7 @@ def make_backend(name: str, *, voices: dict[str, str] | None = None,
 
 
 class Speaker:
-    """One voice, and the local post-processing its own declaration asks for.
+    """One voice, and how its repetitions differ, as its own declaration says.
 
     ``backend_instance`` is the seam a host injects through, and it is why nothing here reads a
     name: the capabilities come off the object. A backend this module has never heard of works
@@ -1319,8 +1310,6 @@ class Speaker:
         self.capabilities = self.backend.capabilities
         self.prosody_strength = prosody_strength
         self.voice_seed = voice_seed
-        self.post_process_pitch = self.capabilities.post_process_pitch
-        self.post_process_speed = self.capabilities.post_process_speed
         self._cache: dict[tuple, np.ndarray] = {}
         self.stats: list[dict[str, Any]] = []
         self._call_index = 0
@@ -1341,18 +1330,17 @@ class Speaker:
 
     def say(self, text: str, language: Language, delivery: Delivery = Delivery(),
             target_seconds: float | None = None, *,
-            slot_seconds: float | None = None, retry: bool = False,
-            role: str = "native") -> np.ndarray:
-        """One take, fitted to ``target_seconds``; anything past ``slot_seconds`` fades out.
+            retry: bool = False, role: str = "native") -> np.ndarray:
+        """One take, trimmed and levelled, as long as the voice made it.
 
-        ``slot_seconds`` is how long this utterance has before the next one may start. A take that
-        still overflows it after a gentle squeeze is not cut: its tail fades under the next voice.
+        ``target_seconds`` is what the voice is asked to fit, where it can be asked. Nothing here
+        makes a take shorter: one that runs over is the arranger's to make room for.
         """
         # Checked here as well as inside each backend, because this is the dispatcher: a backend
         # that forgets the guard must not turn a language it cannot speak into a KeyError out of a
         # voice table three frames down.
         _require_language(self.backend, language)
-        key = (text, language, delivery, target_seconds, slot_seconds, role)
+        key = (text, language, delivery, target_seconds, role)
         if not retry and key in self._cache:
             return self._cache[key]
         if not retry and key in self._pending:
@@ -1369,7 +1357,7 @@ class Speaker:
 
     def prepare(self, text: str, language: Language, delivery: Delivery = Delivery(),
                 target_seconds: float | None = None, *,
-                slot_seconds: float | None = None, role: str = "native") -> None:
+                role: str = "native") -> None:
         """Ask for a take now that `say` will want later, with exactly `say`'s arguments.
 
         Does nothing unless the backend declared more than one take in flight. A take is given its
@@ -1379,7 +1367,7 @@ class Speaker:
         """
         if self._executor is None or not self.capabilities.speaks(language):
             return
-        key = (text, language, delivery, target_seconds, slot_seconds, role)
+        key = (text, language, delivery, target_seconds, role)
         if key in self._cache or key in self._pending:
             return
         seed = self._next_seed()
@@ -1394,27 +1382,12 @@ class Speaker:
 
     def _finish(self, key: tuple, result: SynthesisResult, seed: int) -> np.ndarray:
         """Everything after the backend answers, on the caller's thread and in programme order."""
-        text, language, delivery, target_seconds, slot_seconds, _role = key
+        text, language, delivery, target_seconds, _role = key
         prosody = delivery.prosody
         audio = trim(result.audio)
         rate = result.sample_rate
-        post_process: dict[str, float] = {}
-        if self.post_process_speed and abs(prosody.speed - 1.0) > 0.001:
-            post_process["speed"] = prosody.speed
-        if self.post_process_pitch and abs(prosody.semitones) > 0.01:
-            post_process["semitones"] = prosody.semitones
-        if post_process:
-            # One pass for both, so a take goes through the phase vocoder once rather than twice.
-            audio = time_stretch(audio, rate, post_process.get("speed", 1.0),
-                                 semitones=post_process.get("semitones", 0.0))
         if rate != SR:
             audio = resample(audio, rate, SR)
-        before_fit = len(audio) / SR
-        fitted = False
-        if target_seconds is not None and before_fit > target_seconds:
-            fitted_audio = fit(audio, target_seconds, SR, slot_seconds=slot_seconds)
-            fitted = len(fitted_audio) != len(audio)
-            audio = fitted_audio
         # Normalise *then* apply the take's gain. The other way round — which is how this stood
         # until now — made `gain_db` inaudible in every backend: it was applied and then divided
         # straight back out by the peak-normalise eleven lines later, so the -0.8/+0.6 dB column of
@@ -1424,18 +1397,15 @@ class Speaker:
             audio = audio / peak * REFERENCE_PEAK
         if abs(prosody.gain_db) > 0.01:
             audio = audio * 10 ** (prosody.gain_db / 20)
-            post_process["gain_db"] = prosody.gain_db
+            result.controls["gain_db"] = prosody.gain_db
         audio = np.clip(audio, -PEAK_CEILING, PEAK_CEILING).astype(np.float32)
-        if post_process:
-            result.controls["local_post_process"] = post_process
         metadata = result.metadata()
         metadata.update({
             "text": text, "language": language.code, "language_name": language.name,
             "take": delivery.take, "direction": delivery.direction,
             "instruction": delivery_instruction(delivery), "seed": seed,
-            "target_seconds": target_seconds, "duration_before_fit": before_fit,
+            "target_seconds": target_seconds,
             "duration_seconds": len(audio) / SR,
-            "post_fit_applied": fitted,
         })
         self.stats.append(metadata)
         self._cache[key] = audio
@@ -1443,12 +1413,12 @@ class Speaker:
 
     def remember_take(self, text: str, language: Language, delivery: Delivery,
                       target_seconds: float | None, audio: np.ndarray, *,
-                      slot_seconds: float | None = None, role: str = "native") -> None:
+                      role: str = "native") -> None:
         """Restore or replace the cached take after comparative quality control.
 
         The key is `say`'s own, field for field: a key missing one of them is never looked up.
         """
-        self._cache[(text, language, delivery, target_seconds, slot_seconds, role)] = audio
+        self._cache[(text, language, delivery, target_seconds, role)] = audio
 
     def close(self) -> None:
         if self._executor is not None:

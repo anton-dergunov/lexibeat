@@ -43,8 +43,8 @@ TEMPLATE_DIRECTION = "warmly, like a presenter"
 class Segment:
     """One bar-aligned thing in a loop: a line, a silence, or music alone.
 
-    `bars` is a fixed count, or None for a line that takes as many bars as it needs — anything a
-    writer wrote, and a word said slowly. `side` is which half of the pair a word's own line says
+    `bars` is the count planned for it, which a longer recording may outgrow, or None for a line
+    whose length is not planned — anything a writer wrote, and a word said slowly. `side` is which half of the pair a word's own line says
     (`source` or `target`); `role` is who says it; `block` numbers a word's own block in the words
     section, which is what the long-take retry compares repetitions within. `quotes` names what a
     guide line quotes in the language being learned.
@@ -60,7 +60,6 @@ class Segment:
     text: str = ""
     take: int = 0
     pace: str = ""
-    stretch: float = 1.0
     direction: str = ""
     block: int | None = None
     quotes: Quotes | None = None
@@ -275,15 +274,15 @@ def plan(fmt: Format, items: Sequence[Item], *, source_language: Language,
                                  "callback": written.callback}.get(step.kind))
 
     def steps(section_kind: str, block_steps: Sequence[Step], index: int, item: Item, *,
-              stretch: float = 1.0, block_id: int | None = None) -> None:
+              block_id: int | None = None) -> None:
         for step in block_steps:
             if not happened(step, index):
                 continue
-            one(section_kind, step, index, item, stretch=stretch, block_id=block_id)
+            one(section_kind, step, index, item, block_id=block_id)
             if step.then:
-                steps(section_kind, step.then, index, item, stretch=stretch, block_id=block_id)
+                steps(section_kind, step.then, index, item, block_id=block_id)
 
-    def one(section_kind: str, step: Step, index: int, item: Item, *, stretch: float,
+    def one(section_kind: str, step: Step, index: int, item: Item, *,
             block_id: int | None) -> None:
         written = script.words[index] if script is not None else None
         if step.kind in ("say", "pronounce"):
@@ -291,11 +290,10 @@ def plan(fmt: Format, items: Sequence[Item], *, source_language: Language,
             slow = step.kind == "pronounce"
             segments.append(Segment(
                 kind=step.kind, section=section_kind,
-                # Said slowly and whole, a word can outrun its bar; it is never squeezed back.
+                # Said slowly and whole, a word takes the bars it needs.
                 bars=None if slow else 1, item=index, side=side, role=roles[side],
                 language=languages[side], text=item.source if side == SOURCE else item.target,
                 take=takes(index, side), pace="slow" if slow else step.params.get("pace", ""),
-                stretch=1.0 if slow else step.params.get("stretch", stretch),
                 direction=item.direction, block=block_id))
         elif step.kind in ("gap", "rest"):
             segments.append(Segment(kind=step.kind, section=section_kind, bars=step.value,
@@ -341,14 +339,13 @@ def plan(fmt: Format, items: Sequence[Item], *, source_language: Language,
                                 direction=TEMPLATE_DIRECTION))
 
     def over(section, indices: Sequence[int]) -> None:
-        stretch = section.params.get("stretch", 1.0)
         if announced(section):
             # Say what is coming: a word heard again without a word of warning sounds like a
             # mistake, or like the drill starting over.
             guide(_pick(table[section.kind], seed, len(segments)), section.kind, None,
                   "announce", TEMPLATE_DIRECTION)
         for index in indices:
-            steps(section.kind, section.block, index, items[index], stretch=stretch)
+            steps(section.kind, section.block, index, items[index])
 
     def beat(section, number: int) -> None:
         for step in section.after_chunk:

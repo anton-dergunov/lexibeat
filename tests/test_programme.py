@@ -139,14 +139,6 @@ class RenderTests(unittest.TestCase):
         row = result.items[0]
         self.assertLess(row["target_reveal"], row["source_reveal"])
 
-    def test_a_stretched_line_is_shorter(self) -> None:
-        stretched = fmt(WORDS_SECTION, {"kind": "review", "announce": False, "stretch": 1.2,
-                                        "block": [{"say": "word"}]})
-        result, _ = self.render(format=stretched)
-        drill = max(c["end"] - c["start"] for c in result.cues if c["section"] == "words")
-        brisk = max(c["end"] - c["start"] for c in result.cues if c["section"] == "review")
-        self.assertAlmostEqual(brisk, drill / 1.2, delta=0.02)
-
     def test_the_listener_chooses_how_many_times_each_word_is_said(self) -> None:
         chosen = fmt(
             {"kind": "words", "switch": "times", "repetitions": 2,

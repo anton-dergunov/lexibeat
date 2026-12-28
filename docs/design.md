@@ -328,11 +328,12 @@ each repeat with `librosa.effects.pitch_shift`, which uses librosa's own phase
 vocoder — documented as a reference implementation that "makes no attempt to
 handle transients, producing many audible artifacts". Three changes:
 
-1. Chatterbox varies delivery natively, so no post-processing is applied at all.
-2. Where a shift is still used (Kokoro), it goes through Rubber Band via
-   `pedalboard.PitchShift`.
+1. Chatterbox varies delivery natively.
+2. No recording is stretched or shifted, on any backend: a better vocoder (Rubber
+   Band) was tried and still sounded metallic. A voice that can vary nothing itself
+   repeats itself, a little louder or softer.
 3. The variation table was rescaled from ±0.9 to ±0.4 semitones, leaning on
-   speed — which is native to the engine and artifact-free — instead of pitch.
+   speed, and is only ever asked of the engine.
    `--prosody-strength` scales the whole table.
 
 **Emotion from emoji.** `vocab.py` already captured the emoji trailing each
@@ -386,11 +387,9 @@ Two details that make or break the result:
 
 - **Onset alignment, not file alignment.** TTS output carries leading silence.
   Trim to the first onset and align *that* to the downbeat.
-- **Overrun handling.** If an utterance is longer than its slot, squeeze it gently
-  (at most 1.2×, pitch- and formant-preserving, in one pass) and let whatever still
-  overflows the next downbeat fade under the next voice — ducked about 8 dB, then a
-  slow fall over about a second. It is never cut mid-word, and never drifts off the
-  grid: the onset stays on its downbeat.
+- **Overrun handling.** If an utterance is longer than its bar, it takes as many bars as
+  it needs, and the next one starts on the downbeat after. It is never hurried, cut or
+  overlapped, and never drifts off the grid.
 
 **Loudness balance** — fixed gains are the wrong tool. Use:
 
@@ -471,9 +470,8 @@ the most promising current fit because its exact-text TTS endpoint accepts
 director instructions for tone, accent, pace and style in both Spanish and
 English. Cloudflare Aura 2 supplies separate Spanish and English models but only
 exposes speaker and encoding controls; MeloTTS exposes only text and language.
-The two Cloudflare paths therefore use the same restrained local speed/pitch
-variation as Kokoro, and record that post-processing rather than describing it
-as native model control. A live REST/schema check on 2026-08-29 also confirmed
+The two Cloudflare paths therefore repeat one recording as it is, and declare that
+they vary nothing. A live REST/schema check on 2026-08-29 also confirmed
 that Cloudflare still rejects MeloTTS `lang: "es"` with AiError 8002, matching
 [cloudflare/ai#221](https://github.com/cloudflare/ai/issues/221); that backend is
 therefore an English-only diagnostic rather than a viable lesson renderer.
@@ -581,4 +579,3 @@ Sources: [Gemini TTS](https://ai.google.dev/gemini-api/docs/speech-generation),
 - [SalamanderGrandPiano SFZ mirror](https://github.com/sfzinstruments/SalamanderGrandPiano)
 - [VSCO 2 Community Edition (CC0)](https://github.com/sgossner/VSCO-2-CE)
 - [librosa phase vocoder caveat](https://librosa.org/doc/main/generated/librosa.phase_vocoder.html)
-- [pedalboard — Spotify](https://github.com/spotify/pedalboard)

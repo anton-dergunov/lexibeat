@@ -21,13 +21,13 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from lexibeat import dsp
 from lexibeat.api import MusicRequest, resolve_music
 from lexibeat.loop import write_mp3
 from lexibeat.mix import mix_stems
 from lexibeat.music import SR, Grid, render_stems
 
 import cut
+import stretch as stretching
 import tts
 import voice
 from common import OUT, parallel, relative, word, write_report
@@ -414,7 +414,7 @@ def _on_steps(pieces: list[np.ndarray], bar: int, stress: int, step: float) -> l
     seconds = Grid.from_spec(bed(*BEDS["main"])).beat * step
     lines = []
     for index, piece in enumerate(pieces):
-        piece = dsp.fit(piece, seconds * 0.95, SR, slot_seconds=seconds)
+        piece = stretching.fit(piece, seconds * 0.95, SR, slot_seconds=seconds)
         lines.append(Line(bar, index * step, "W", audio=piece * (1.4 if index == stress else 1.0),
                           label=f"♪{index + 1}"))
     return lines

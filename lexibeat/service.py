@@ -38,7 +38,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .arrange import Cancelled
 from . import formats as programme_formats
+from .api import MusicRequest
 from .bedspec import TIMBRE_PALETTES
+from .beds import Beds, ComposedBeds, RecordedBeds
 from .generator import ENGINE_VERSION
 from .language import Language
 from .loop import (
@@ -53,16 +55,15 @@ from .loop import (
     LoopResult,
     render_loop,
 )
-from .bundle import status as bundle_status
 from .listen import MAX_MUSIC_SECONDS, MusicOnlyRequest, MusicResult, render_music_alone
-from .profiles import FAMILY_DESCRIPTIONS, PROFILES, family_label, get_profile
+from .profiles import FAMILY_DESCRIPTIONS, PROFILES, family_label
 from .vocab import Item
 from .voice import Backend, register_secret
 from .writer import Writer
 
 # The contract's version. It moves with the wire, not the path: `/api/v1` has one host, which pins a
 # package version and moves in step with it.
-API_VERSION = "2.1.0"
+API_VERSION = "2.2.0"
 API_PREFIX = "/api/v1"
 MAX_REQUEST_BYTES = 1_000_000
 
@@ -79,16 +80,23 @@ class ServiceConfig:
     output_root: Path = Path("out/service")
     max_pending: int = 8
     retain_loops: int = 32
+    # A folder of recorded beds (`lexibeat.beds`) to use instead of composing.
+    recorded_beds: Path | None = None
 
     @classmethod
     def from_environment(cls) -> "ServiceConfig":
         import os
 
+        recorded = os.environ.get("LEXIBEAT_RECORDED_BEDS", "").strip()
         return cls(
+            recorded_beds=Path(recorded) if recorded else None,
             output_root=Path(os.environ.get("LEXIBEAT_SERVICE_OUT", "out/service")),
             max_pending=max(int(os.environ.get("LEXIBEAT_SERVICE_QUEUE", "8")), 1),
             retain_loops=max(int(os.environ.get("LEXIBEAT_SERVICE_RETAIN", "32")), 1),
         )
+
+    def beds(self) -> Beds:
+        return RecordedBeds(self.recorded_beds) if self.recorded_beds else ComposedBeds()
 
     @property
     def loops_root(self) -> Path:
@@ -178,6 +186,7 @@ class Operations:
         self.config = config
         self.backend_factory = backend_factory
         self.writer_factory = writer_factory
+        self.beds = config.beds()
         self._lock = threading.Lock()
         self._operations: dict[str, Operation] = {}
         self._order: list[str] = []
@@ -278,7 +287,7 @@ class Operations:
                 # Nothing is spoken, so no backend is built and no credential is involved.
                 result: LoopResult | MusicResult = render_music_alone(
                     request, output=self.config.music_root / f"{operation_id}.mp3",
-                    progress=progress, cancel_check=operation.cancel.is_set)
+                    beds=self.beds, progress=progress, cancel_check=operation.cancel.is_set)
             else:
                 result = self._loop(operation, request, credentials, delivery, progress)
         except Cancelled:
@@ -296,7 +305,7 @@ class Operations:
         writer = self.writer_factory(context) if self.writer_factory else None
         return render_loop(
             request, backend=backend, output=self.config.loops_root / f"{operation.id}.mp3",
-            writer=writer, progress=progress, cancel_check=operation.cancel.is_set)
+            writer=writer, beds=self.beds, progress=progress, cancel_check=operation.cancel.is_set)
 
     def _prune(self) -> None:
         """Keep the most recent finished renders and drop the rest, file and record together."""
@@ -398,22 +407,28 @@ class MusicBody(StrictModel):
                                 profile=self.profile)
 
 
-def service_schema(config: ServiceConfig | None = None) -> dict[str, Any]:
+def service_schema(beds: Beds | None = None) -> dict[str, Any]:
     """What this deployment can be asked for. The host reads its catalogues from here.
 
     Formats and families are LexiBeat's, never copied into the host: a format or a family added in
     a later version appears in the host's dialog with nothing changing there. Only the formats this
     version can render are listed.
     """
-    del config
-    identity = bundle_status()
-    bundle = identity["complete"]
+    beds = beds or ComposedBeds()
+    identity = beds.identity()
+    recorded = beds.kind == "recorded"
+    bundle = identity["complete"] and not recorded
+    families = beds.families()
+    usual = MusicRequest()
     return {
         "api_version": API_VERSION,
         "engine_version": ENGINE_VERSION,
         # Complete, not merely readable: a bundle missing files renders thinner beds rather than
         # failing, so "present" would promise music this deployment cannot make.
         "production_bundle": bundle,
+        # `composed` for each request from its seed, or `recorded`: one piece a family, the same every
+        # time, which needs no bundle. `bundle` then says which recordings, and whether all are there.
+        "music": beds.kind,
         "bundle": identity,
         "formats": [
             fmt.summary() for _, fmt in sorted(programme_formats.builtin().items())
@@ -423,18 +438,19 @@ def service_schema(config: ServiceConfig | None = None) -> dict[str, Any]:
             name: {"version": profile.version, "families": list(profile.families)}
             for name, profile in PROFILES.items()
         },
-        "families": ["auto", *get_profile("production-v1").families],
+        "families": ["auto", *families],
         # The same families, each with a label and a sentence a listener can choose by. `auto` is
         # not among them: it is not a kind of music but the absence of a choice, and a host names
         # it in its own words ("Surprise me").
         "family_details": [
             {"id": family, "label": family_label(family),
              "description": FAMILY_DESCRIPTIONS.get(family, "")}
-            for family in get_profile("production-v1").families
+            for family in families
         ],
-        "energy": ["calm", "balanced", "bright"],
-        "rhythm": ["sparse", "steady", "groovy"],
-        "palette": list(TIMBRE_PALETTES) if bundle else ["electronic"],
+        "energy": [usual.energy] if recorded else ["calm", "balanced", "bright"],
+        "rhythm": [usual.rhythm] if recorded else ["sparse", "steady", "groovy"],
+        "palette": ([usual.palette] if recorded else
+                    list(TIMBRE_PALETTES) if bundle else ["electronic"]),
         "limits": {
             "max_items": MAX_ITEMS,
             "max_text_characters": MAX_TEXT_CHARACTERS,
@@ -523,16 +539,18 @@ def create_service(*, config: ServiceConfig | None = None,
             "status": "ok",
             "api_version": API_VERSION,
             "engine_version": ENGINE_VERSION,
-            "production_bundle": bundle_status()["complete"],
+            "production_bundle": (operations.beds.kind == "composed"
+                                  and operations.beds.identity()["complete"]),
         }
 
     @app.get(f"{API_PREFIX}/schema")
     def schema() -> dict:
-        return service_schema(resolved)
+        return service_schema(operations.beds)
 
     @app.post(f"{API_PREFIX}/loops", status_code=202)
     def create_loop(body: LoopBody) -> dict:
         request = body.to_request().validated()
+        operations.beds.check(request.music_request())
         token = body.speech.token if body.speech else ""
         delivery = body.speech.delivery if body.speech else ""
         if token:
@@ -541,7 +559,9 @@ def create_service(*, config: ServiceConfig | None = None,
 
     @app.post(f"{API_PREFIX}/music", status_code=202)
     def create_music(body: MusicBody) -> dict:
-        return operations.submit(body.to_request().validated()).to_dict()
+        request = body.to_request().validated()
+        operations.beds.check(request.music_request())
+        return operations.submit(request).to_dict()
 
     @app.get(f"{API_PREFIX}/operations/{{operation_id}}")
     def read_operation(operation_id: str) -> dict:

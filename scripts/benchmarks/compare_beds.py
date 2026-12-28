@@ -37,7 +37,6 @@ from lexibeat.music import Grid, SR, render_stems
 from lexibeat.profiles import BROAD_FAMILIES, POSITIVE_FAMILIES, get_profile
 from lexibeat.quality import Candidate, evaluate_preview
 from lexibeat import samples as sample_packs
-from lexibeat.dsp import fit
 from lexibeat.language import ENGLISH, SPANISH
 from lexibeat.voice import Speaker
 
@@ -152,15 +151,13 @@ def _speech_track(spec: BedSpec, segments: dict) -> tuple[np.ndarray, int, list[
                 bar += 1
                 continue
             audio = segments[(rep, kind, item_index)]
-            target = grid.bar * 0.92
-            fitted = fit(audio, target, SR) if len(audio) / SR > target else audio
             at = grid.samples(grid.bar_start(bar))
-            speech[at:at + len(fitted)] += fitted
+            speech[at:at + len(audio)] += audio
             events.append({"bar": bar, "seconds": grid.bar_start(bar),
                            "language": kind, "repeat": rep, "item": item_index,
                            "text": item[0 if kind == "es" else 1],
-                           "duration_seconds": len(fitted) / SR,
-                           "fit_applied": len(fitted) != len(audio)})
+                           "duration_seconds": len(audio) / SR,
+                           "past_its_bar": len(audio) / SR > grid.bar})
             bar += 1
     return speech, total_bars, events
 

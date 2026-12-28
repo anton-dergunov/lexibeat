@@ -14,7 +14,6 @@ paying a provider for it.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from dataclasses import asdict, dataclass, field, replace
@@ -24,8 +23,9 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 import soundfile as sf
 
-from .api import MusicRequest, resolve_music
+from .api import MusicRequest
 from .arrange import SOURCE, TARGET, Cancelled, Event, arrange, render_speech
+from .beds import Beds, ComposedBeds
 from .formats import Format, FormatError, missing_requirements, needs_writer, renderable
 from .programme import estimated_bars, group_lines, phrase_keys, phrases
 from .script import Script, ScriptError, needs as script_needs, parse as parse_script
@@ -33,7 +33,7 @@ from .script import prompt as script_prompt
 from .writer import WriteRequest, Writer
 from .language import Language
 from .mix import mix_stems
-from .music import SR, Grid, render_stems
+from .music import SR, Grid
 from .vocab import Item
 from .voice import Backend, Speaker
 
@@ -164,18 +164,6 @@ class LoopResult:
         return asdict(self)
 
 
-def bed_fingerprint(fingerprint: Any) -> str:
-    """A short, stable digest of a resolved bed's identity.
-
-    The host stores the style, the seed and the engine version, which replay the bed exactly; this
-    is what *proves* a replay produced the same bed, and is why the whole BedSpec does not have to
-    be stored as opaque JSON beside them.
-    """
-    payload = json.dumps(asdict(fingerprint), sort_keys=True, separators=(",", ":"),
-                         ensure_ascii=False, default=str).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()[:16]
-
-
 def build_timeline(items: Sequence[Item], events: Sequence[Event], grid: Grid,
                    total_bars: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The two views a player needs of an arranged loop: one row per word, and every line.
@@ -270,13 +258,15 @@ def render_loop(
     backend: Backend,
     output: Path | str,
     writer: Writer | None = None,
+    beds: Beds | None = None,
     progress: Callable[[float, str], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     speech_lufs: float = SPEECH_LUFS,
     music_lufs: float = MUSIC_LUFS,
 ) -> LoopResult:
     """Write the lines if the format asks for it, speak them, render the bed, duck it under the
-    speech, and write the MP3."""
+    speech, and write the MP3. `beds` is where the music comes from: the engine, unless a host has
+    recordings (`lexibeat.beds`)."""
     request = request.validated()
     fmt, fallback_from = _format_for(request, backend,
                                      has_writer=writer is not None or request.script is not None)
@@ -300,9 +290,10 @@ def render_loop(
                               target_language=request.target_language, writer=writer)
     report(0.02, "Resolving the music bed")
     gate()
-    resolved = resolve_music(request.music_request())
-    spec = resolved.bed_spec
-    grid = Grid.from_spec(spec)
+    bed = (beds or ComposedBeds()).bed(request.music_request())
+    spec, grid = bed.spec, bed.grid
+    # What picks the wording of a cue: the request's own, because a recording's never changes.
+    seed = bed.seed if request.seed is None else request.seed
     voice_seed = (int(spec.seed % (2 ** 31 - 1)) if request.voice_seed is None
                   else int(request.voice_seed))
 
@@ -315,7 +306,7 @@ def render_loop(
             list(request.items), speaker, grid,
             source_language=request.source_language,
             target_language=request.target_language,
-            format=fmt, seed=int(resolved.request.seed), script=script, progress=False,
+            format=fmt, seed=int(seed), script=script, progress=False,
             cancel_check=cancel_check,
             progress_callback=(lambda completed, total, message:
                                report(0.05 + 0.70 * completed / max(total, 1), message)))
@@ -328,8 +319,8 @@ def render_loop(
 
     gate()
     report(0.78, "Rendering the music bed")
-    stems = render_stems(
-        spec, total_bars,
+    stems = bed.stems(
+        total_bars,
         progress_callback=lambda value, message: report(0.78 + 0.14 * value, message))
 
     gate()
@@ -352,13 +343,11 @@ def render_loop(
         audio_mime=MP3_MIME,
         duration_seconds=len(track) / SR,
         format=fmt.id,
-        style_id=resolved.fingerprint.family,
-        # The seed the request carried (or the one minted for it), never the winning candidate's:
-        # that is what the same request replays from, and a candidate's seed is not a request's.
-        seed=int(resolved.request.seed),
-        engine_version=resolved.engine_version,
-        profile_version=resolved.profile_version,
-        bed_fingerprint=bed_fingerprint(resolved.fingerprint),
+        style_id=bed.family,
+        seed=bed.seed,
+        engine_version=bed.engine_version,
+        profile_version=bed.profile_version,
+        bed_fingerprint=bed.fingerprint,
         total_bars=total_bars,
         bpm=float(spec.bpm),
         items=items,

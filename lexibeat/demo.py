@@ -143,8 +143,8 @@ def resolve_demo_specs(config: DemoConfig) -> dict[str, BedSpec]:
 
 
 def cache_key(speaker: Speaker, text: str, language: Language, delivery: Delivery,
-              target_seconds: float | None, slot_seconds: float | None = None) -> str:
-    """Return a stable key for one fully directed, post-fit utterance."""
+              target_seconds: float | None) -> str:
+    """Return a stable key for one fully directed utterance."""
     backend = speaker.backend
     backend_name = getattr(backend, "name", type(backend).__name__)
     if backend_name == "gemini" and getattr(backend, "vertex", False):
@@ -163,10 +163,6 @@ def cache_key(speaker: Speaker, text: str, language: Language, delivery: Deliver
         "target_seconds": target_seconds,
         "sample_rate": SR,
     }
-    # A take fitted to a slot has a faded tail, so it is a different take; one fitted without a slot
-    # keeps the key it always had.
-    if slot_seconds is not None:
-        payload["slot_seconds"] = slot_seconds
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                          ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -176,12 +172,13 @@ class PersistentSpeaker:
     """Speaker adapter that commits every completed take to disk atomically."""
 
     def __init__(self, speaker: Speaker, cache_dir: Path, *,
-                 refresh: bool = False, max_fit_ratio: float = 1.35) -> None:
+                 refresh: bool = False, max_overrun: float = 1 / 0.92) -> None:
         self.speaker = speaker
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.refresh = refresh
-        self.max_fit_ratio = max_fit_ratio
+        # Of a take's target, which is 0.92 of its slot: past this it would run into the next line.
+        self.max_overrun = max_overrun
         self.prosody_strength = speaker.prosody_strength
         self.backend = speaker.backend
 
@@ -190,9 +187,9 @@ class PersistentSpeaker:
         return self.speaker.stats
 
     def say(self, text: str, language: Language, delivery: Delivery,
-            target_seconds: float | None = None, *, slot_seconds: float | None = None,
+            target_seconds: float | None = None, *,
             retry: bool = False) -> np.ndarray:
-        key = cache_key(self.speaker, text, language, delivery, target_seconds, slot_seconds)
+        key = cache_key(self.speaker, text, language, delivery, target_seconds)
         wav_path = self.cache_dir / f"{key}.wav"
         metadata_path = self.cache_dir / f"{key}.json"
         if not self.refresh and not retry and wav_path.is_file() and metadata_path.is_file():
@@ -214,19 +211,18 @@ class PersistentSpeaker:
                 return audio
 
         before = len(self.speaker.stats)
-        audio = self.speaker.say(text, language, delivery, target_seconds,
-                                 slot_seconds=slot_seconds, retry=retry)
+        audio = self.speaker.say(text, language, delivery, target_seconds, retry=retry)
         if len(self.speaker.stats) <= before:
             raise RuntimeError("Speech backend did not record take metadata.")
         metadata = dict(self.speaker.stats[-1])
         if not len(audio) or not np.isfinite(audio).all():
             raise RuntimeError(f"Speech backend produced invalid audio for '{text}'.")
         target = metadata.get("target_seconds")
-        original = metadata.get("duration_before_fit")
-        if target and original and float(original) / float(target) > self.max_fit_ratio:
+        original = metadata.get("duration_seconds")
+        if target and original and float(original) / float(target) > self.max_overrun:
             raise RuntimeError(
-                f"Speech take for '{text}' is {float(original):.2f}s, beyond the "
-                f"safe {float(target):.2f}s × {self.max_fit_ratio:g} fit range.")
+                f"Speech take for '{text}' is {float(original):.2f}s, longer than the "
+                f"{float(target) * self.max_overrun:.2f}s it has; give it more bars.")
         metadata["cache_hit"] = False
         temporary_wav = wav_path.with_suffix(f".{os.getpid()}.partial.wav")
         temporary_json = metadata_path.with_suffix(f".{os.getpid()}.partial.json")

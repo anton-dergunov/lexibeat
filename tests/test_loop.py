@@ -10,6 +10,7 @@ import numpy as np
 import soundfile as sf
 
 from lexibeat.arrange import SOURCE, TARGET, Cancelled
+from lexibeat.beds import bed_fingerprint
 from lexibeat.formats import renderable
 from lexibeat.language import ENGLISH, SPANISH, Language
 from lexibeat.loop import (
@@ -17,7 +18,6 @@ from lexibeat.loop import (
     MP3_BITRATE_KBPS,
     LoopError,
     LoopRequest,
-    bed_fingerprint,
     build_timeline,
     estimated_seconds,
     render_loop,
@@ -124,6 +124,28 @@ class RenderTests(unittest.TestCase):
             self.assertAlmostEqual(measured, MP3_BITRATE_KBPS, delta=8)
         self.assertEqual(result.audio_mime, "audio/mpeg")
         self.assertAlmostEqual(info.duration, result.duration_seconds, delta=0.2)
+
+    def test_a_line_longer_than_its_bar_takes_another_and_is_neither_hurried_nor_cut(self) -> None:
+        class OneLongLine(RecordingBackend):
+            def synth(self, request: SpeechRequest) -> SynthesisResult:
+                self.seconds = 6.0 if request.text == "rage" else 0.6
+                return super().synth(request)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            usual = render_loop(request(), backend=RecordingBackend(), output=Path(tmp) / "a.mp3")
+            result = render_loop(request(), backend=OneLongLine(), output=Path(tmp) / "b.mp3")
+        bar = 4 * 60 / result.bpm
+        starts = [cue["start"] / bar for cue in result.cues]
+        for start in starts:
+            self.assertAlmostEqual(start, round(start), places=6)
+        for cue, following in zip(result.cues, result.cues[1:]):
+            self.assertLessEqual(cue["end"], following["start"] + 1e-6)
+        long = [cue["end"] - cue["start"] for cue in result.cues if cue["text"] == "rage"]
+        # Only the silence at its ends is trimmed.
+        self.assertTrue(all(5.3 < seconds <= 6.0 for seconds in long), long)
+        extra = -(-long[0] // bar) - 1
+        self.assertGreater(extra, 0)
+        self.assertEqual(result.total_bars, usual.total_bars + 3 * extra)
 
     def test_every_line_is_spoken_in_its_own_language_three_times(self) -> None:
         backend = RecordingBackend()

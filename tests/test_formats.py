@@ -43,7 +43,7 @@ def switched() -> dict:
             {"kind": "words", "block": [{"say": "word"}, {"say": "translation"},
                                         {"say": "word", "switch": "extra"}]},
             {"kind": "review", "switch": "review", "block": [{"say": "word"}],
-             "choice": {"fast": {"stretch": 1.2, "bed": "quicker"}}},
+             "choice": {"fast": {"announce": False, "bed": "quicker"}}},
         ])
 
 
@@ -110,8 +110,8 @@ class GrammarTests(unittest.TestCase):
             (minimal(sections=[{"kind": "words", "block": [
                 {"remark": {"kinds": ["grammar"]}, "when": "writer_decides"}]}]),
              r"a kind is one of contrast"),
-            (minimal(sections=[{"kind": "words", "block": [{"say": "word", "stretch": 1.5}]}]),
-             r"'stretch' is from 1\.0 to 1\.2"),
+            (minimal(sections=[{"kind": "words", "block": [{"say": "word", "stretch": 1.1}]}]),
+             r"unknown key 'stretch'"),
             (minimal(sections=[{"kind": "words", "block": [{"pronounce": "syllables"}]}]),
              r"'pronounce' is one of slow_whole"),
             (minimal(sections=[{"kind": "review", "block": [{"example": "writer"}]}]),
@@ -152,7 +152,7 @@ class SwitchTests(unittest.TestCase):
 
     def test_a_choice_applies_its_overrides(self) -> None:
         fmt = formats.resolve(formats.parse(switched()), {"review": "fast"})
-        self.assertEqual(fmt.sections[1].params, {"stretch": 1.2, "bed": "quicker"})
+        self.assertEqual(fmt.sections[1].params, {"announce": False, "bed": "quicker"})
 
     def test_a_switch_the_format_does_not_offer_is_refused(self) -> None:
         with self.assertRaisesRegex(FormatError, r"no switch 'speed'"):

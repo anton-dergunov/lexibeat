@@ -11,9 +11,9 @@ speech cache by default), handed out by a file-backed backend, so the same loop,
 out of every run and the only thing that differs between two labels is the code in between.
 
 Each render makes the loop in both deliveries — `directed`, which the host uses by default and which
-leaves a take's pitch and speed alone, and `plain`, where the engine varies them itself — and writes,
-per delivery: the finished MP3, the speech stem on its own, and what the master limiter did:
-how much of the track it turned down, and by how much at most.
+asks for each repetition anew, and `plain`, one recording repeated — and writes, per delivery: the
+finished MP3, the speech stem on its own, and what the master limiter did: how much of the track it
+turned down, and by how much at most.
 """
 
 from __future__ import annotations
@@ -30,9 +30,10 @@ import numpy as np
 import soundfile as sf
 
 import lexibeat.mix as mixing
+from lexibeat.bedspec import BedSpec
 from lexibeat.language import ENGLISH, SPANISH
 from lexibeat.loop import LoopRequest, render_loop
-from lexibeat.music import SR
+from lexibeat.music import SR, Grid
 from lexibeat.vocab import Item
 from lexibeat.voice import BackendCapabilities, SpeechRequest, SynthesisResult
 
@@ -40,13 +41,13 @@ TAKES = Path("out/readme-demo/speech-cache")
 OUT = Path("out/listening/voice")
 DELIVERIES = {
     "directed": BackendCapabilities("instruction", "instruction", "fixed", languages=()),
-    "plain": BackendCapabilities("post-process", "post-process", "fixed", languages=()),
+    "plain": BackendCapabilities("unsupported", "unsupported", "fixed", languages=()),
 }
 
 
 class FileVoice:
     """Real takes from disk. Each line gets the same recording on every run; the longest ones go to
-    the first words, so a fast bed has to squeeze and overflow some of them."""
+    the first words, so on a fast bed some of them outrun their bar."""
 
     name = "file-voice"
     load_seconds = 0.0
@@ -129,15 +130,14 @@ def render(label: str, takes: Path, family: str, seed: int) -> None:
             render_loop.__globals__["Speaker"] = original_speaker
         speech = captured["speech"]
         sf.write(out / f"{delivery}-speech.wav", speech, SR)
-        # How many takes had to be squeezed into their bar, and how hard.
+        # How many takes outran the bar planned for them, and so were given another.
         stats = captured["speaker"].stats
-        ratios = [row["duration_before_fit"] / row["target_seconds"] for row in stats
-                  if row.get("target_seconds") and row["duration_before_fit"] > row["target_seconds"]]
+        bar = Grid.from_spec(BedSpec.from_dict(result.bed_spec)).bar
+        longest = max((row["duration_seconds"] / bar for row in stats), default=0.0)
         report[delivery] = {"bpm": result.bpm, "style": result.style_id,
                             "speech_peak": round(float(np.abs(speech).max()), 3),
-                            "takes": len(stats), "squeezed": len(ratios),
-                            "hardest_squeeze": round(max(ratios, default=1.0), 2),
-                            "over_the_cap": sum(1 for ratio in ratios if ratio > 1.35),
+                            "takes": len(stats), "past_their_bar": sum(1 for row in stats if row["duration_seconds"] > bar),
+                            "longest_in_bars": round(longest, 2),
                             **captured["limiter"]}
         print(f"{label}/{delivery}: {json.dumps(report[delivery])}")
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -167,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     one = commands.add_parser("render")
     one.add_argument("--label", required=True)
     one.add_argument("--takes", type=Path, default=TAKES)
-    # A fast family, so a bar is short and long takes have to be squeezed or overflow.
+    # A fast family, so a bar is short and long takes outrun it.
     one.add_argument("--family", default="radiant")
     one.add_argument("--seed", type=int, default=4242)
     two = commands.add_parser("pair")

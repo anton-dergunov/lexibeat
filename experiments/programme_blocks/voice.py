@@ -22,6 +22,7 @@ from lexibeat import dsp
 from lexibeat.music import SR
 from lexibeat.voice import Delivery, delivery_instruction
 
+import stretch as stretching
 import tts
 from common import NAMES
 
@@ -61,10 +62,10 @@ def prepared(take: tts.Take, *, stretch: float = 1.0, max_seconds: float | None 
     """
     audio = dsp.trim(take.audio)
     if abs(stretch - 1.0) > 1e-3 and len(audio) > take.sr // 10:
-        audio = dsp.time_stretch(audio, take.sr, stretch)
+        audio = stretching.time_stretch(audio, take.sr, stretch)
     audio = dsp.resample(audio, take.sr, SR)
     if max_seconds:
-        audio = dsp.fit(audio, max_seconds, SR, slot_seconds=slot_seconds)
+        audio = stretching.fit(audio, max_seconds, SR, slot_seconds=slot_seconds)
     peak = float(np.abs(audio).max()) if len(audio) else 0.0
     if peak > 0:
         audio = audio / peak * 0.9

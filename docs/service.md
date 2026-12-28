@@ -262,8 +262,8 @@ and make the repetition sound *more* mechanical.
 
 | Field | Effect |
 |---|---|
-| `emotion` | `"post-process"` pitch-shifts locally; `"exaggeration"` varies takes model-side |
-| `rate` | `"post-process"` time-stretches locally; `"unsupported"` enables the long-take retry |
+| `emotion` | `"exaggeration"` varies takes model-side; anything else is documentation |
+| `rate` | `"unsupported"` enables the long-take retry |
 | `voice` | documentation only |
 | `languages` | a declaration; **empty means any**, and a language not named is refused by name |
 | `mixes_languages` | the voice can say words of two languages in one line; a format that `requires` `multilingual_voice` falls back without it |
@@ -294,7 +294,30 @@ run, and a default backend would be exactly the provider credential this package
 
 `LEXIBEAT_SERVICE_OUT`, `LEXIBEAT_SERVICE_QUEUE` and `LEXIBEAT_SERVICE_RETAIN` configure the output
 root, how many renders may be outstanding, and how many finished tracks are kept.
+`LEXIBEAT_RECORDED_BEDS` names a folder of recorded beds, and then no bundle is needed; see
+[Recorded music](#recorded-music).
 `LEXIBEAT_BUNDLE_ROOT` points at the sample bundle, which is fetched once with
 `lexibeat-bundle fetch --into DIR --from URL.001 --from URL.002 … --sha256 DIGEST` — one `--from`
 per published part, in order; the digest is the whole archive's. `DIR` holds one bundle: once the fetched one verifies, a bundle it
 supersedes there is removed, and `lexibeat-bundle status` says which one is mounted.
+
+## Recorded music
+
+The sample bundle is over three gigabytes, which a host that ships as an application cannot carry.
+Such a host may be given **one recorded bed of every family** instead, about a megabyte each:
+
+```bash
+lexibeat-beds record --out dist/lexibeat-recorded-beds-1    # needs the bundle; writes the folder and a .tar
+```
+
+With `ServiceConfig(recorded_beds=DIR)`, or `LEXIBEAT_RECORDED_BEDS`, the same routes render over those
+recordings. A recording is the engine's own bed in four layers, so ducking, the beat grid and the length
+work as they do over composed music, for as many bars as the speech takes. What differs:
+
+- `/schema` says `music: "recorded"` rather than `"composed"`, `production_bundle` is `false` and
+  `bundle` describes the recordings. A gate asks for `production_bundle`, or for `music: "recorded"`
+  with `bundle.complete`.
+- Each family has one piece of music. `seed` chooses the family when `family` is `auto`, and otherwise
+  changes only the voice. The answer carries the **recording's** seed, engine version and fingerprint,
+  which replay the same bed on a service that composes.
+- Only the energy, rhythm and palette that were recorded are offered; another is refused with a 422.

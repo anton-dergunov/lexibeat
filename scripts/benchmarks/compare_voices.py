@@ -158,7 +158,7 @@ def main() -> None:
         "- clear, natural English;",
         "- subtle but audible variation between repetitions;",
         "- added, omitted, translated, or hallucinated speech;",
-        "- timing fits or audible speed/pitch post-processing;",
+        "- a pace or pitch that does not suit the word;",
         "- whether the voice stays engaging without becoming theatrical.", "",
         "Structural success does not establish transcript faithfulness. Hosted APIs "
         "do not honor `voice_seed`.",

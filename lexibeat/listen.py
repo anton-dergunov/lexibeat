@@ -21,12 +21,13 @@ from typing import Any, Callable
 
 import numpy as np
 
-from .api import MusicRequest, resolve_music
+from .api import MusicRequest
 from .arrange import Cancelled
+from .beds import Beds, ComposedBeds
 from .generator import GenerationCancelledError
-from .loop import MP3_MIME, LoopError, bed_fingerprint, write_mp3
+from .loop import MP3_MIME, LoopError, write_mp3
 from .mix import limit, loudness_normalize
-from .music import SR, Grid, render_stems
+from .music import SR
 
 # A bound, not a product decision: what a host asks for is a sample or a minute of kept music, and
 # a malformed request should not render an hour.
@@ -86,6 +87,7 @@ def render_music_alone(
     request: MusicOnlyRequest,
     *,
     output: Path | str,
+    beds: Beds | None = None,
     progress: Callable[[float, str], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> MusicResult:
@@ -98,13 +100,12 @@ def render_music_alone(
 
     try:
         report(0.02, "Resolving the music bed")
-        resolved = resolve_music(request.music_request(), cancel_check=cancel_check)
-        spec = resolved.bed_spec
-        grid = Grid.from_spec(spec)
+        source = (beds or ComposedBeds()).bed(request.music_request(), cancel_check=cancel_check)
+        grid = source.grid
         bars = max(1, round(request.seconds / grid.bar))
         report(0.3, "Rendering the music bed")
-        stems = render_stems(
-            spec, bars + LEAD_IN_BARS, cancel_check=cancel_check,
+        stems = source.stems(
+            bars + LEAD_IN_BARS, cancel_check=cancel_check,
             progress_callback=lambda value, message: report(0.3 + 0.6 * value, message))
     except (InterruptedError, GenerationCancelledError) as exc:
         raise Cancelled("The render was cancelled.") from exc
@@ -129,12 +130,12 @@ def render_music_alone(
         audio_path=str(output),
         audio_mime=MP3_MIME,
         duration_seconds=len(track) / SR,
-        style_id=resolved.fingerprint.family,
-        # The seed the request carried, as a loop reports it: what the same request replays from.
-        seed=int(resolved.request.seed),
-        engine_version=resolved.engine_version,
-        profile_version=resolved.profile_version,
-        bed_fingerprint=bed_fingerprint(resolved.fingerprint),
+        style_id=source.family,
+        # As a loop reports it: what replays this bed.
+        seed=source.seed,
+        engine_version=source.engine_version,
+        profile_version=source.profile_version,
+        bed_fingerprint=source.fingerprint,
         total_bars=bars,
-        bpm=float(spec.bpm),
+        bpm=float(source.spec.bpm),
     )

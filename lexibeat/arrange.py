@@ -1,8 +1,9 @@
 """Lay a loop's segments onto the beat grid.
 
 The planner (`programme.py`) turns a format and its words into segments; this places them. Every
-line starts exactly on a downbeat, a fixed line is fitted to its bar, and the rest of the bar is
-silence. A take that still overflows fades under the next voice rather than being cut.
+line starts exactly on a downbeat, and the rest of its last bar is silence. A take longer than the
+bar planned for it is given the bars it needs: it is never hurried, cut or talked over, and the line
+after it still lands on a downbeat.
 
 A segment names its side (`source`, `target`) and its language, never a particular language pair,
 so the same format teaches Mandarin from Portuguese without a line changing here.
@@ -16,7 +17,6 @@ from typing import Callable
 
 import numpy as np
 
-from .dsp import time_stretch
 from .formats import SOURCE, TARGET, Format
 from .language import Language
 from .music import Grid
@@ -120,7 +120,7 @@ def arrange_programme(
         if segment.kind == "say":
             block_events.append(event)
         completed += 1
-        bar += segment.bars if segment.bars is not None else _bars_for(audio, grid)
+        bar += _bars_for(audio, segment, grid)
     settle()
     return events, bar + outro_bars
 
@@ -130,8 +130,12 @@ def arrange_programme(
 LINE_TAIL_SECONDS = 0.35
 
 
-def _bars_for(audio: np.ndarray, grid: Grid) -> int:
-    return max(1, math.ceil((len(audio) / grid.sr + LINE_TAIL_SECONDS) / grid.bar))
+def _bars_for(audio: np.ndarray, segment: Segment, grid: Grid) -> int:
+    """The bars a line takes: as many as it needs, and never fewer than were planned for it."""
+    seconds = len(audio) / grid.sr
+    if segment.bars is None:
+        return max(1, math.ceil((seconds + LINE_TAIL_SECONDS) / grid.bar))
+    return max(segment.bars, math.ceil(seconds / grid.bar))
 
 
 def _ask_ahead(speaker: Speaker, spoken: list[Segment], turn: int, grid: Grid) -> None:
@@ -150,8 +154,8 @@ def _ask_ahead(speaker: Speaker, spoken: list[Segment], turn: int, grid: Grid) -
     for segment in spoken[turn:turn + window]:
         if segment.block != block and not speaker.capabilities.schedulable:
             break
-        text, language, delivery, target, slot, role = _request(speaker, segment, grid)
-        prepare(text, language, delivery, target, slot_seconds=slot, role=role)
+        text, language, delivery, target, role = _request(speaker, segment, grid)
+        prepare(text, language, delivery, target, role=role)
 
 
 def _request(speaker: Speaker, segment: Segment, grid: Grid):
@@ -159,31 +163,24 @@ def _request(speaker: Speaker, segment: Segment, grid: Grid):
     delivery = speaker.take(segment.take, segment.direction, pace=segment.pace,
                             quotes=segment.quotes)
     fixed = segment.bars is not None
-    # A fixed line aims to leave a little of its bar clear so the next downbeat stays audible. A
-    # line of its own length is spoken as it comes and given the bars it needs.
+    # A fixed line is asked to leave a little of its bar clear so the next downbeat stays audible. A
+    # line of its own length is spoken as it comes.
     return (segment.text, segment.language, delivery,
             grid.bar * 0.92 * segment.bars if fixed else None,
-            grid.bar * segment.bars if fixed else None,
             segment.role)
 
 
 def _say(speaker: Speaker, segment: Segment, grid: Grid, *, retry: bool = False) -> np.ndarray:
-    text, language, delivery, target, slot, role = _request(speaker, segment, grid)
-    audio = speaker.say(text, language, delivery, target_seconds=target, slot_seconds=slot,
-                        retry=retry, role=role)
-    if segment.stretch > 1.0 + 1e-6 and len(audio) > grid.sr // 10:
-        # Faster by stretching, never slower: a slowed recording sounds metallic, and slowness
-        # is asked of the voice instead.
-        audio = time_stretch(audio, grid.sr, segment.stretch)
-    return audio
+    text, language, delivery, target, role = _request(speaker, segment, grid)
+    return speaker.say(text, language, delivery, target_seconds=target, retry=retry, role=role)
 
 
 def _retry_long_takes(events: list[Event], speaker: Speaker, grid: Grid, completed: int,
                       total: int, progress_callback) -> int:
     """Record once more the one repetition of a side that came back far longer than its peers.
 
-    A backend that can be neither told to go faster nor stretched locally is the one that returns
-    such a take. That is a capability, not a model name.
+    A backend that cannot be told to go faster is the one that returns such a take. That is a
+    capability, not a model name.
     """
     for side in (SOURCE, TARGET):
         repetitions = [event for event in events if event.segment.side == side]
@@ -207,8 +204,7 @@ def _retry_long_takes(events: list[Event], speaker: Speaker, grid: Grid, complet
                 delivery = speaker.take(segment.take, segment.direction, pace=segment.pace,
                             quotes=segment.quotes)
                 remember(segment.text, segment.language, delivery,
-                         grid.bar * 0.92 * segment.bars, event.audio,
-                         slot_seconds=grid.bar * segment.bars, role=segment.role)
+                         grid.bar * 0.92 * segment.bars, event.audio, role=segment.role)
     return completed
 
 

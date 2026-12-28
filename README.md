@@ -90,7 +90,7 @@ uv run lexibeat --download-samples salamander  # piano
 uv run lexibeat --download-samples vsco        # strings, marimba, glockenspiel
 ```
 
-The slim runtime is numpy, scipy, soundfile, pyloudnorm, soxr and pedalboard, and nothing else.
+The slim runtime is numpy, scipy, soundfile, pyloudnorm and soxr, and nothing else.
 `librosa` is an extra of `local-tts`: the music path used it for resampling alone, and through it
 numba and llvmlite rode into an image whose job is to render a bed and mix speech it did not
 synthesise.
@@ -460,20 +460,20 @@ hosted APIs actually implement:
 
 | Backend | Direction/variation | Timing | Voice |
 |---|---|---|---|
-| `indextts25` | neutral eight-float vector | model-side duration factor, bounded fit fallback | Paulina/Daniel cloning |
+| `indextts25` | neutral eight-float vector | model-side duration factor | Paulina/Daniel cloning |
 | `voxcpm2` | the caller's direction, plus pace and pitch | qualitative instruction | Paulina/Daniel cloning |
 | `qwen3` | the caller's direction, plus prosody | qualitative instruction | Serena/Ryan presets |
 | `tada` | stochastic dynamic prosody | no explicit rate control | Paulina/Daniel cloning |
 | `fish-s2` | the caller's direction as a style instruction | no native rate control | Paulina/Daniel cloning |
 | `gemini` | the caller's direction, plus pace and pitch | qualitative instruction | Sulafat/Achird presets |
 | `gemini-vertex` | same controls via paid Vertex AI/ADC | qualitative instruction | Sulafat/Achird presets |
-| `cloudflare-aura2` | gentle local pitch/speed variation | local post-process | Aquila/Luna presets |
-| `cloudflare-melotts` | gentle local pitch/speed variation | local post-process | provider default; currently English-only |
+| `cloudflare-aura2` | none; repetitions differ only in loudness | none | Aquila/Luna presets |
+| `cloudflare-melotts` | none; repetitions differ only in loudness | none | provider default; currently English-only |
 
-IndexTTS duration shaping is not sample-exact. When any backend still overruns a
-bar, the existing bounded pitch-preserving fit is used and recorded in the JSON
-statistics. Qwen CustomVoice has no native Spanish preset; Serena is used for
-Spanish and Ryan for English.
+IndexTTS duration shaping is not sample-exact. A recording is never stretched or
+shifted: a line that overruns its bar, from any backend, is given another bar.
+Qwen CustomVoice has no native Spanish preset; Serena is used for Spanish and
+Ryan for English.
 
 Run the matched five-model review and resource benchmark with:
 
@@ -484,7 +484,7 @@ uv run python -m scripts.benchmarks.benchmark_voices --vocab ~/notes/spanish --w
 It runs models sequentially, writes one complete loop WAV and `.stats.json`
 per backend, and produces `comparison.json`/`comparison.md`. Statistics include
 cold load and synthesis time, RTF, process-tree peak RSS, MLX peak allocation,
-macOS memory pressure, swap state, output validation and any timing fallback.
+macOS memory pressure, swap state, output validation and the length of every take.
 The five model caches require roughly 23 GB of disk space.
 
 Structural success is deliberately separate from listening quality. Very short

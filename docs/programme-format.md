@@ -65,7 +65,7 @@ versioned contract, and its mistakes would surface as validation errors in someo
 | `intro` | The opening line | `text`: `template` (the default) or `writer` |
 | `words` | Each word in turn, through its `block` | `block`; `repetitions` (how many times the block's repeated run plays, 1–6); `group_headers` (a line before each topic group); `chunk` (words taken so many at a time) with `after_chunk` (steps after each chunk); `choice` |
 | `quiz` | A recall pass over the words | `block`; `at`: `middle` or `end`; `announce` |
-| `review` | Every word again | `block`; `stretch`; `bed`: `same` or `quicker`; `announce`; `choice` |
+| `review` | Every word again | `block`; `bed`: `same` or `quicker`; `announce`; `choice` |
 | `outro` | The closing line | `text` |
 
 Any section may carry `switch`, naming a switch that turns it off.
@@ -81,7 +81,7 @@ A `block` is a list of steps, run once per word. Each step names exactly one kin
 
 | Step | What is heard | Parameters |
 |---|---|---|
-| `{"say": "word"}` / `{"say": "translation"}` | The word, or its translation | `pace`: `slow`, `natural` or `fast`, asked of the voice; `stretch`: 1.0–1.2 |
+| `{"say": "word"}` / `{"say": "translation"}` | The word, or its translation | `pace`: `slow`, `natural` or `fast`, asked of the voice |
 | `{"gap": n}` | *n* silent bars to recall in | |
 | `{"rest": n}` | *n* bars of music alone | |
 | `{"cue": "your_turn"}` | A short prompt to speak, from a bank of lines in the learner's language | |
@@ -136,9 +136,8 @@ built into the grammar rather than left to each format:
 - **Pronunciation help is the whole word, said slowly** (`pronounce: "slow_whole"`). Split into
   syllables it was wrong on about half the words tried, on every voice, with or without a written
   pronunciation.
-- **Slowness is asked for, never made.** `pace: "slow"` goes to the voice, because a slowed recording
-  sounds metallic. `stretch` can speed a line up, to at most 1.2, but **no built-in format uses
-  it**: in a real loop even 1.1× on the Gemini voice was heard as metallic against the rest.
+- **Pace is asked for, never made.** `pace` goes to the voice. A recording is never sped up or slowed:
+  in a real loop even 1.1× on the Gemini voice was heard as metallic against the rest.
 - **Remarks are about hearing, meaning and use.** There is no grammar kind, and no remark about
   spelling: the programme is listened to.
 - **A remark comes before the example**, as something about the word itself, and the word is not
@@ -414,7 +413,7 @@ How the named checks read the script:
 
 `pronounce` is the word said with `pace: "slow"` by the native voice, taking as many bars as it
 needs. A written line — an example and its translation, a remark, a story line, a header — likewise
-takes the bars it needs; it is never squeezed into one.
+takes the bars it needs, and so does a word that is longer than its bar.
 
 ## What renders today
 

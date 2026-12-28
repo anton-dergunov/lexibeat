@@ -47,8 +47,8 @@ what it costs.
 | Two or four | The same pair, two or four times, e.g. four to fill four bars | — | V |
 | Reverse | The translation first, a gap to recall the word, then the word | — | V |
 | Echo | The word, then "your turn" and a silent bar, then the word again | a cue line | T, V |
-| Slow, normal, fast | The word three times, each quicker; the last one on the beat | time-stretch | V |
-| Speed round | Every pair once, back to back, at about 1.3×, as a closing sprint | time-stretch | V |
+| Slow, normal, fast | The word three times, each quicker; the last one on the beat | a directed pace | V |
+| Speed round | Every pair once, back to back, as a closing sprint | a directed pace | V |
 | Chant | The word's syllables placed on eighth notes, sung-spoken on the beat | syllabification | V |
 | Syllables | A hard word split, then whole: "a-ta-sco … atasco" | syllabification | T, V |
 
@@ -118,7 +118,7 @@ what they need:
 | `classic` | Today's loop, unchanged | Nothing: ships |
 | `alternating` | Today's second drill | Nothing: ships |
 | `echo` | Word, a "your turn" cue, a silent bar, the word again | Guide voice, cue bank |
-| `review` | Reverse drills, then every word at 1.2× | The `review` section, stretch |
+| `review` | Reverse drills, then every word again | The `review` section |
 | `radio-lesson` | Intro; per word a drill, an example and sometimes a remark; a quiz halfway; a review; outro | Writer, guide voice |
 | `story` | Intro; a story told between pairs of words; a review; outro | Writer, guide voice |
 
@@ -165,15 +165,9 @@ later feature). Within a programme they can be reordered:
    word; music cues change the bed at section boundaries.
 5. **Emit a cue timeline** for the host (below).
 
-**Speed.** Asking a voice to "speak faster" is unreliable. Model providers say so themselves, and
-the voice guesses. Instead:
-- time-stretch the master, which the take cache holds losslessly, in one formant-preserving pass;
-- let the direction ("briskly") only nudge;
-- measured by ear in the programme-blocks experiment: 1.2× holds, 1.3–1.4× starts to sound
-  processed, so a format's `stretch` is capped at 1.2.
-
-**Overlap** is now possible and safe: a take that runs past its bar fades under the next voice. A
-speed round can lean on that.
+**Speed** is asked of the voice and never made afterwards: stretching a recording was tried, and in a
+real loop even 1.1× was heard as metallic. A voice asked to "speak faster" guesses, so a speed round
+counts on its denser bars more than on the pace.
 
 ## What changes for the host
 
@@ -251,7 +245,7 @@ Each full URL is written out, so it can be copied.
 | Stage | What | State |
 |---|---|---|
 | **1** | The format in the API: `format` and `switches` replace `pattern`, `/schema` lists formats, and `classic` and `alternating` render exactly as the two drills did | Built |
-| **2a** | Template formats with no writer: `echo`, `review`, the quiz and review sections, roles and phrase files, stretch. The timeline becomes `items` and `cues` | Built |
+| **2a** | Template formats with no writer: `echo`, `review`, the quiz and review sections, roles and phrase files. The timeline becomes `items` and `cues` | Built |
 | **2b** | Writer formats: `radio-lesson` and `story`, the injected writer, the programme script and its parser, the named `when` checks | Built |
 | **3** | Acervo: the format cards and switches, the cue-list player, the writer call home, the guide voice, the kept script, the stored record's `format` | Built |
 | **Later** | Sound effects | The label vocabulary and a first CC0 pack; tagging in the writer's call |
